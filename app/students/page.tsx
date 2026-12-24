@@ -1,13 +1,30 @@
-
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+
+type ClassRow = {
+  id: string;
+  name: string;
+};
+
+type StudentRow = {
+  id: string;
+  student_number: string;
+  full_name: string;
+  phone: string | null;
+  class_id: string | null;
+  program: string | null;
+  japanese_level: string | null;
+};
 
 async function addStudent(formData: FormData) {
   "use server";
 
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
   if (!user) redirect("/login");
 
@@ -27,7 +44,8 @@ async function addStudent(formData: FormData) {
     phone: String(formData.get("phone") || "").trim() || null,
     class_id: String(formData.get("class_id") || "") || null,
     program: String(formData.get("program") || "").trim() || null,
-    japanese_level: String(formData.get("japanese_level") || "").trim() || null,
+    japanese_level:
+      String(formData.get("japanese_level") || "").trim() || null,
   };
 
   if (!student.student_number || !student.full_name) {
@@ -43,20 +61,37 @@ async function addStudent(formData: FormData) {
 
 export default async function StudentsPage() {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
   if (!user) redirect("/login");
 
-  const { data: classes } = await supabase
+  const { data: classesData, error: classesError } = await supabase
     .from("classes")
     .select("id, name")
     .order("name");
 
-  const { data: students } = await supabase
+  if (classesError) throw new Error(classesError.message);
+
+  const classes = (classesData ?? []) as unknown as ClassRow[];
+
+  const { data: studentsData, error: studentsError } = await supabase
     .from("students")
-    .select("id, student_number, full_name, phone, program, japanese_level, classes(name)")
+    .select(
+      "id, student_number, full_name, phone, class_id, program, japanese_level"
+    )
     .eq("is_active", true)
     .order("full_name");
+
+  if (studentsError) throw new Error(studentsError.message);
+
+  const students = (studentsData ?? []) as unknown as StudentRow[];
+
+  const classNameById = new Map(
+    classes.map((item) => [item.id, item.name])
+  );
 
   return (
     <main className="shell">
@@ -70,15 +105,24 @@ export default async function StudentsPage() {
 
       <section className="panel">
         <h3>Tambah Siswa Baru</h3>
+
         <form action={addStudent} className="form">
           <label>
             Nomor Induk Siswa *
-            <input name="student_number" required placeholder="Contoh: SGC001" />
+            <input
+              name="student_number"
+              required
+              placeholder="Contoh: SGC001"
+            />
           </label>
 
           <label>
             Nama Lengkap *
-            <input name="full_name" required placeholder="Nama siswa" />
+            <input
+              name="full_name"
+              required
+              placeholder="Nama siswa"
+            />
           </label>
 
           <label>
@@ -90,30 +134,40 @@ export default async function StudentsPage() {
             Kelas
             <select name="class_id" defaultValue="">
               <option value="">Pilih kelas (opsional)</option>
-              {classes?.map((item) => (
-                <option key={item.id} value={item.id}>{item.name}</option>
+              {classes.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
               ))}
             </select>
           </label>
 
           <label>
             Program
-            <input name="program" placeholder="Contoh: Tokutei Ginou" />
+            <input
+              name="program"
+              placeholder="Contoh: Tokutei Ginou"
+            />
           </label>
 
           <label>
             Level Bahasa Jepang
-            <input name="japanese_level" placeholder="Contoh: N4 / N5" />
+            <input
+              name="japanese_level"
+              placeholder="Contoh: N4 / N5"
+            />
           </label>
 
-          <button className="button" type="submit">Simpan Siswa</button>
+          <button className="button" type="submit">
+            Simpan Siswa
+          </button>
         </form>
       </section>
 
       <section className="panel">
         <div className="panelhead">
           <h3>Daftar Siswa</h3>
-          <span>{students?.length || 0} siswa aktif</span>
+          <span>{students.length} siswa aktif</span>
         </div>
 
         <div className="tablewrap">
@@ -128,22 +182,24 @@ export default async function StudentsPage() {
                 <th>Level</th>
               </tr>
             </thead>
+
             <tbody>
-              {students?.map((student, index) => (
+              {students.map((student, index) => (
                 <tr key={student.id}>
                   <td>{index + 1}</td>
                   <td>{student.full_name}</td>
                   <td>{student.student_number}</td>
                   <td>
-                    {Array.isArray(student.classes)
-                      ? student.classes[0]?.name || "-"
-                      : student.classes?.name || "-"}
+                    {student.class_id
+                      ? classNameById.get(student.class_id) || "-"
+                      : "-"}
                   </td>
                   <td>{student.program || "-"}</td>
                   <td>{student.japanese_level || "-"}</td>
                 </tr>
               ))}
-              {!students?.length && (
+
+              {students.length === 0 && (
                 <tr>
                   <td colSpan={6}>Belum ada data siswa.</td>
                 </tr>
@@ -159,4 +215,3 @@ export default async function StudentsPage() {
     </main>
   );
 }
-
